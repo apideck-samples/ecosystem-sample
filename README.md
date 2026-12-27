@@ -315,24 +315,14 @@ The starter kit includes an example API route that proxies requests to the Apide
 
 ```typescript
 // src/app/api/ecosystem/listings/route.ts
-export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url)
-  const ecosystemId = searchParams.get('ecosystem_id')
+if (!isAllowedEcosystem(ecosystemId)) return notAllowedResponse()
 
-  // Fetch listings from Apideck Ecosystem API
-  const response = await fetch(
-    `https://api.apideck.com/ecosystem/listings?ecosystem_id=${ecosystemId}`,
-    {
-      headers: {
-        Authorization: `Bearer ${process.env.APIDECK_API_KEY}`,
-        'X-APIDECK-APP-ID': process.env.APIDECK_APP_ID || ''
-      }
-    }
-  )
-
-  return response
-}
+const { json } = await fetchEcosystemApi([ecosystemId, 'listings'], query)
+const listings = json.data.filter((listing) => listing.published === true)
+return NextResponse.json({ data: listings.map(toPublicListing), meta: json.meta })
 ```
+
+The routes serve only the ecosystems in `src/constants/preview-ecosystems.ts` and the IDs in the `ALLOWED_ECOSYSTEM_IDS` environment variable (comma-separated). They return published listings only, without partner contact details. Add your own ecosystem ID to `ALLOWED_ECOSYSTEM_IDS` to use it on the `/custom` page.
 
 ### Custom Hooks
 

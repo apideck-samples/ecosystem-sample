@@ -1,57 +1,38 @@
+import {
+  errorResponse,
+  fetchEcosystemApi,
+  isAllowedEcosystem,
+  notAllowedResponse,
+  toPublicListing
+} from '@/lib/ecosystem-api'
 import { NextRequest, NextResponse } from 'next/server'
 
-export async function GET(request: NextRequest) {
-  const searchParams = request.nextUrl.searchParams
-  const ecosystemId = searchParams.get('ecosystemId')
-  const cursor = searchParams.get('cursor')
-  const limit = searchParams.get('limit') || '50'
+const MAX_LIMIT = 50
 
-  if (!ecosystemId) {
-    return NextResponse.json({ error: 'Missing ecosystemId parameter' }, { status: 400 })
+export async function GET(request: NextRequest) {
+  const { searchParams } = request.nextUrl
+  const ecosystemId = searchParams.get('ecosystemId')
+  if (!ecosystemId) return errorResponse('Missing ecosystemId parameter', 400)
+  if (!isAllowedEcosystem(ecosystemId)) return notAllowedResponse()
+
+  const limit = Number(searchParams.get('limit') ?? MAX_LIMIT)
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {
+    return errorResponse(`limit must be a number from 1 to ${MAX_LIMIT}`, 400)
   }
+  const query = new URLSearchParams({ limit: String(limit) })
+  const cursor = searchParams.get('cursor')
+  if (cursor) query.set('cursor', cursor)
 
   try {
-    const cursorParam = cursor ? `&cursor=${cursor}` : ''
-    const url = `https://api.apideck.com/ecosystems/${ecosystemId}/listings?limit=${limit}${cursorParam}`
+    const { status, json } = await fetchEcosystemApi([ecosystemId, 'listings'], query)
+    if (status === 404) return errorResponse('Ecosystem not found', 404)
+    if (status !== 200) return errorResponse('Failed to fetch listings', status)
 
-    console.log('Fetching listings from:', url)
-
-    const response = await fetch(url, {
-      headers: {
-        'Content-Type': 'application/json'
-      }
-    })
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({ message: response.statusText }))
-      console.error('Error response:', response.status, errorData)
-
-      // Provide more helpful error messages
-      if (response.status === 404) {
-        return NextResponse.json(
-          {
-            error: `Ecosystem '${ecosystemId}' not found. Please check if the ecosystem ID is correct (must be the UUID, not slug).`,
-            detail: errorData
-          },
-          { status: 404 }
-        )
-      }
-
-      return NextResponse.json(
-        {
-          error: errorData.message || errorData.error || 'Failed to fetch listings',
-          detail: errorData
-        },
-        { status: response.status }
-      )
-    }
-
-    const data = await response.json()
-    console.log('Successfully fetched listings:', data?.data?.length || 0, 'items')
-
-    return NextResponse.json(data)
-  } catch (error: any) {
-    console.error('Unexpected error:', error)
-    return NextResponse.json({ error: error.message || 'An error occurred' }, { status: 500 })
+    // The API also returns drafts, so a page can hold fewer items than the limit.
+    const listings = (json.data ?? []).filter((listing: any) => listing.published === true)
+    return NextResponse.json({ data: listings.map(toPublicListing), meta: json.meta })
+  } catch (error) {
+    console.error('Failed to fetch listings:', error)
+    return errorResponse('Failed to fetch listings', 500)
   }
 }
