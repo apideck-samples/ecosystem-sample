@@ -1,56 +1,26 @@
+import {
+  errorResponse,
+  fetchEcosystemApi,
+  isAllowedEcosystem,
+  notAllowedResponse,
+  toPublicEcosystem
+} from '@/lib/ecosystem-api'
 import { NextRequest, NextResponse } from 'next/server'
 
-export async function GET(
-  _request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-
-  if (!id) {
-    return NextResponse.json({ error: 'Missing ecosystem ID' }, { status: 400 })
-  }
+  if (!isAllowedEcosystem(id)) return notAllowedResponse()
 
   try {
-    const url = `https://api.apideck.com/ecosystems/${id}`
-
-    console.log('Fetching ecosystem from:', url)
-
-    const response = await fetch(url, {
-      headers: {
-        'Content-Type': 'application/json'
-      }
-    })
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({ message: response.statusText }))
-      console.error('Error response:', response.status, errorData)
-
-      if (response.status === 404) {
-        return NextResponse.json(
-          {
-            error: `Ecosystem '${id}' not found. Please check if the ecosystem ID is correct.`,
-            detail: errorData
-          },
-          { status: 404 }
-        )
-      }
-
-      return NextResponse.json(
-        {
-          error: errorData.message || errorData.error || 'Failed to fetch ecosystem',
-          detail: errorData
-        },
-        { status: response.status }
-      )
+    const { status, json } = await fetchEcosystemApi([id])
+    if (status === 404 || (status === 200 && !json.data?.is_published)) {
+      return errorResponse('Ecosystem not found', 404)
     }
+    if (status !== 200) return errorResponse('Failed to fetch ecosystem', status)
 
-    const data = await response.json()
-    console.log('Successfully fetched ecosystem:', data?.data?.name || id)
-
-    return NextResponse.json(data)
-  } catch (error: any) {
-    console.error('Unexpected error:', error)
-    return NextResponse.json({ error: error.message || 'An error occurred' }, { status: 500 })
+    return NextResponse.json({ data: toPublicEcosystem(json.data) })
+  } catch (error) {
+    console.error('Failed to fetch ecosystem:', error)
+    return errorResponse('Failed to fetch ecosystem', 500)
   }
 }
-
